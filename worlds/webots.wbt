@@ -1,0 +1,236 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/backgrounds/protos/TexturedBackground.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/backgrounds/protos/TexturedBackgroundLight.proto"
+EXTERNPROTO "https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects/objects/floors/protos/Floor.proto"
+
+WorldInfo {
+}
+Viewpoint {
+  orientation -0.09544322570382338 0.10851896355825495 0.9895020086970472 1.7461716615170768
+  position 6.408981939210074 -20.35103544676531 8.563478764086152
+}
+TexturedBackground {
+}
+TexturedBackgroundLight {
+}
+Floor {
+}
+Robot {
+  translation 0 0 2
+  children [
+    HingeJoint {
+      jointParameters HingeJointParameters {
+        axis 0 0 1
+      }
+      device [
+        RotationalMotor {
+          name "motor1"
+          maxTorque 100
+        }
+        PositionSensor {
+          name "position_sensor_1"
+        }
+      ]
+      endPoint Solid {
+        translation 0 0 1.37
+        children [
+          HingeJoint {
+            jointParameters HingeJointParameters {
+              axis 0 1 0
+            }
+            device [
+              RotationalMotor {
+                name "motor2"
+                maxTorque 100
+              }
+              PositionSensor {
+                name "position_sensor_2"
+              }
+            ]
+            endPoint Solid {
+              rotation 0 1 0 0
+              children [
+                HingeJoint {
+                  jointParameters HingeJointParameters {
+                    axis 0 1 0
+                    anchor 0.81435 0 0.48921
+                  }
+                  device [
+                    RotationalMotor {
+                      name "motor3"
+                      maxTorque 100
+                    }
+                    PositionSensor {
+                      name "position_sensor_3"
+                    }
+                  ]
+                  endPoint Solid {
+                    translation 0.81435 0 0.48921
+                    rotation 0 1 0 0
+                    children [
+                      HingeJoint {
+                        jointParameters HingeJointParameters {
+                        }
+                        device [
+                          RotationalMotor {
+                            name "motor4"
+                            maxTorque 100
+                          }
+                          PositionSensor {
+                            name "position_sensor_4"
+                          }
+                        ]
+                        endPoint Solid {
+                          translation 1.95 0 0
+                          rotation 1 0 0 0
+                          children [
+                            HingeJoint {
+                              jointParameters HingeJointParameters {
+                                axis 0 1 0
+                                anchor 0.178 0 0
+                              }
+                              device [
+                                RotationalMotor {
+                                  name "motor5"
+                                  maxTorque 100
+                                }
+                                PositionSensor {
+                                  name "position_sensor_5"
+                                }
+                              ]
+                              endPoint Solid {
+                                translation 0.178 0 0
+                                rotation 0 1 0 0
+                                children [
+                                  VacuumGripper {
+                                    translation 0.43 0 0
+                                  }
+                                  DEF joint5 Shape {
+                                    appearance PBRAppearance { metalness 0
+                                    }
+                                    geometry Mesh {
+                                      url [
+                                        "../cad/full-repositionjoint005.dae"
+                                      ]
+                                    }
+                                  }
+                                ]
+                                name "link5"
+                                boundingObject USE joint5
+                                physics Physics {
+                                  mass 1
+                                }
+                              }
+                            }
+                            DEF joint4 Shape {
+                              appearance PBRAppearance { metalness 0
+                              }
+                              geometry Mesh {
+                                url [
+                                  "../cad/full-repositionjoint004.dae"
+                                ]
+                              }
+                            }
+                          ]
+                          name "link4"
+                          boundingObject USE joint4
+                          physics Physics {
+                            mass 1
+                          }
+                        }
+                      }
+                      DEF joint3 Shape {
+                        appearance PBRAppearance { metalness 0
+                        }
+                        geometry Mesh {
+                          url [
+                            "../cad/full-repositionjoint003.dae"
+                          ]
+                        }
+                      }
+                    ]
+                    name "link3"
+                    boundingObject USE joint3
+                    physics Physics {
+                      mass 1
+                    }
+                  }
+                }
+                Shape {
+                  appearance PBRAppearance { metalness 0
+                  }
+                  geometry DEF joint2 Mesh {
+                    url [
+                      "../cad/full-repositionjoint002.dae"
+                    ]
+                  }
+                }
+              ]
+              name "link1"
+              boundingObject USE joint2
+              physics Physics {
+                mass 1
+              }
+            }
+          }
+          DEF joint1 Shape {
+            appearance PBRAppearance { metalness 0
+            }
+            geometry Mesh {
+              url [
+                "../cad/full-repositionjoint001.dae"
+              ]
+            }
+          }
+        ]
+        boundingObject USE joint1
+        physics Physics {
+          mass 1
+        }
+      }
+    }
+    Shape {
+      appearance PBRAppearance { metalness 0
+        
+      }
+      geometry DEF base Mesh {
+        url [
+          "../cad/full-repositionbase001.dae"
+        ]
+      }
+    }
+  ]
+  boundingObject USE base
+  controller "<extern>"
+  supervisor TRUE
+}
+Solid {
+  translation 0 0 1
+  children [
+    DEF pilar Shape {
+      appearance PBRAppearance { metalness 0
+        baseColor 0.505882 0.239216 0.611765
+        
+      }
+      geometry Cylinder {
+        radius 0.5
+      }
+    }
+  ]
+  boundingObject USE pilar
+}
+Pose {
+  translation 2.53 0 2.73
+  children [
+    Shape {
+      appearance PBRAppearance { metalness 0
+        baseColor 0.878431 0.105882 0.141176
+        
+      }
+      geometry Sphere {
+        radius 0.1
+      }
+    }
+  ]
+}
