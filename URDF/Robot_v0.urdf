@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<robot name="/home/sandro/dev/puma_robot/URDF/Robot_v0.urdf" xmlns:xacro="http://ros.org/wiki/xacro">
+  <link name="base_link">
+  </link>
+  <joint name="motor1" type="continuous">
+    <parent link="base_link"/>
+    <child link="solid"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="100" velocity="10"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="solid">
+  </link>
+  <joint name="motor2" type="continuous">
+    <parent link="solid"/>
+    <child link="link1"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="100" velocity="10"/>
+    <origin xyz="0 0 1.37" rpy="0 0 0"/>
+  </joint>
+  <link name="link1">
+  </link>
+  <joint name="motor3" type="continuous">
+    <parent link="link1"/>
+    <child link="link3"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="100" velocity="10"/>
+    <origin xyz="0.81435 0 0.48921" rpy="0 0 0"/>
+  </joint>
+  <link name="link3">
+  </link>
+  <joint name="motor4" type="continuous">
+    <parent link="link3"/>
+    <child link="link4"/>
+    <axis xyz="1 0 0"/>
+    <limit effort="100" velocity="10"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="link4">
+  </link>
+  <joint name="motor5" type="continuous">
+    <parent link="link4"/>
+    <child link="link5"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="100" velocity="10"/>
+    <origin xyz="2.128 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="link5">
+  </link>
+  <link name="vacuum gripper">
+  </link>
+  <joint name="link5_vacuum gripper_joint" type="fixed">
+    <parent link="link5"/>
+    <child link="vacuum gripper"/>
+    <origin xyz="0.43 0 0" rpy="0 0 0"/>
+  </joint>
+</robot>
