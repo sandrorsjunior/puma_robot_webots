@@ -1,11 +1,8 @@
 from controller import Robot
 import math
 
-
 from controllers.kinematic.Kinematic import Kinematic
 from controllers.kinematic.LoggerRobo import LoggerRobo
-
-
 
 def main():
     robot = Robot()
@@ -21,30 +18,38 @@ def main():
         
     robot.step(timestep)
     
-    # Um alvo baixo que forçaria o motor2 (q2) a ultrapassar os 70° se estivesse reto
     alvo_desejado = [2.53, 0.0, 0.73]
+    q_atual = [sensor.getValue() for sensor in sensores]
     
+    # =========================================================================
+    # OPÇÃO DE ESTRATÉGIA: Mude 'metodo' para 'analitico' ou 'numerico'
+    # =========================================================================
     try:
-        # Chama a nova função Inteligente
-        q_alvo = cinematica.cinematica_inversa_inteligente(alvo_desejado, cotovelo_para_cima=True)
+        q_alvo = cinematica.resolver_cinematica(
+            alvo_xyz=alvo_desejado, 
+            q_atual=q_atual, 
+            metodo='numerico',    # <--- A sua escolha é feita aqui!
+            cotovelo_para_cima=True
+        )
         print(f"Comandos enviados para os motores (graus): {[round(math.degrees(q), 1) for q in q_alvo]}")
         
         for motor, angulo in zip(motores, q_alvo):
             motor.setPosition(angulo)
             
     except ValueError as e:
-        print(f"\n[FALHA FÍSICA ESTRUTURAL]: {e}\n")
+        print(f"\n[FALHA FÍSICA]: {e}\n")
         return 
     
     while robot.step(timestep) != -1:
         tempo_atual = robot.getTime()
         thetas_lidos = [sensor.getValue() for sensor in sensores]
+        
         _, pos_xyz_atual = cinematica.cinematica_direta(thetas_lidos)
-        print("---> ")
-        print(pos_xyz_atual)
+        
+        if tempo_atual % 1.0 < (timestep / 1000.0): # Imprime a cada 1 segundo
+            print(f"---> Posição Atual: {[round(p, 3) for p in pos_xyz_atual]}")
         
         logger.log_step(tempo_atual, thetas_lidos, pos_xyz_atual, alvo_desejado)
-
 
 if __name__ == "__main__":
     main()

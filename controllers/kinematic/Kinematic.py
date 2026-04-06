@@ -1,12 +1,9 @@
 """
-Controlador Webots - Cinemática Analítica com Fuga de Singularidade e Limites
+Controlador Webots - Cinemática Unificada (Analítica + Numérica Jacobiana)
 """
-
 from controller import Robot
 import numpy as np
 import math
-
-
 
 class Kinematic:
     def __init__(self):
@@ -14,33 +11,25 @@ class Kinematic:
         self.L1_z = 1.37
         self.L2_x = 0.81435
         self.L2_z = 0.48921
-        self.L3_x = 2.128           # Comprimento entre motor3 e motor5
-        self.L_tool = 0.43          # Comprimento do efetuador (motor5 até a ponta)
+        self.L3_x = 2.128           
+        self.L_tool = 0.43          
         
         # Geometria equivalente
         self.L2 = math.hypot(self.L2_x, self.L2_z)
         self.beta2 = math.atan2(self.L2_z, self.L2_x)
-        
-        # L3_total é usado quando a ferramenta está reta (q5 = 0)
         self.L3_total = self.L3_x + self.L_tool
 
-        # Limites das Juntas atualizados com o seu requisito de q2 (70 graus)
+        # Limites físicos
         self.limites = [
-            (-np.pi, np.pi),                     # q1: -180 a +180 graus
-            (-np.pi/2, (np.pi*7)/18),            # q2: -90 a +70 graus (Ombro restrito)
-            (-np.deg2rad(135), np.deg2rad(135)), # q3: -135 a +135 graus (Cotovelo)
-            (-np.pi, np.pi),                     # q4: Pulso Roll
-            (-np.pi/2, np.pi/2)                  # q5: Pulso Pitch
+            (-np.pi, np.pi),                     
+            (-np.pi/2, (np.pi*7)/18),            
+            (-np.deg2rad(135), np.deg2rad(135)), 
+            (-np.pi, np.pi),                     
+            (-np.pi/2, np.pi/2)                  
         ]
 
-    # --- MATRIZES PARA CINEMÁTICA DIRETA ---
-    def rot_x(self, q): 
-        return np.array(
-            [[1, 0, 0, 0], 
-             [0, np.cos(q), -np.sin(q), 0], 
-             [0, np.sin(q), np.cos(q), 0], 
-             [0, 0, 0, 1]]
-             )
+    # --- MATRIZES DE TRANSFORMAÇÃO ---
+    def rot_x(self, q): return np.array([[1, 0, 0, 0], [0, np.cos(q), -np.sin(q), 0], [0, np.sin(q), np.cos(q), 0], [0, 0, 0, 1]])
     def rot_y(self, q): return np.array([[np.cos(q), 0, np.sin(q), 0], [0, 1, 0, 0], [-np.sin(q), 0, np.cos(q), 0], [0, 0, 0, 1]])
     def rot_z(self, q): return np.array([[np.cos(q), -np.sin(q), 0, 0], [np.sin(q), np.cos(q), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
     def trans(self, x, y, z): return np.array([[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]])
@@ -59,100 +48,101 @@ class Kinematic:
         return (angulo + np.pi) % (2 * np.pi) - np.pi
 
     def _verificar_limites(self, juntas):
-        """Verifica se os ângulos propostos estão dentro dos limites físicos definidos."""
         for q, (lim_inf, lim_sup) in zip(juntas, self.limites):
             if q < lim_inf or q > lim_sup:
                 return False
         return True
 
+    # =====================================================================
+    # ESTRATÉGIA 1: CINEMÁTICA ANALÍTICA (Com Fuga de Redundância)
+    # =====================================================================
     def _calcular_geometria_2d(self, q1, R, Z, L_braco, theta_p, cotovelo_cima, q5_zero):
-        """Método auxiliar que resolve o triângulo analítico dado um ponto Alvo e um Comprimento final."""
         d = math.hypot(R, Z)
-        
-        # Verifica se o alvo virtual é alcançável
-        if d > (self.L2 + L_braco) or d < abs(self.L2 - L_braco):
-            return None
+        if d > (self.L2 + L_braco) or d < abs(self.L2 - L_braco): return None
             
-        cos_theta_e = (d**2 - self.L2**2 - L_braco**2) / (2 * self.L2 * L_braco)
-        cos_theta_e = max(min(cos_theta_e, 1.0), -1.0)
-        theta_e = math.acos(cos_theta_e)
-        
-        if not cotovelo_cima:
-            theta_e = -theta_e
+        cos_theta_e = max(min((d**2 - self.L2**2 - L_braco**2) / (2 * self.L2 * L_braco), 1.0), -1.0)
+        theta_e = math.acos(cos_theta_e) if cotovelo_cima else -math.acos(cos_theta_e)
             
         alfa = math.atan2(Z, R)
         phi = math.atan2(L_braco * math.sin(theta_e), self.L2 + L_braco * math.cos(theta_e))
         
-        gamma2 = alfa - phi
-        q2 = self.beta2 - gamma2
+        q2 = self.beta2 - (alfa - phi)
         q3 = -theta_e - self.beta2
-        
-        # Se for a tentativa reta, q5 é zerado. Caso contrário, calcula-se o q5 necessário.
-        if q5_zero:
-            q5 = 0.0
-        else:
-            # theta_p é a orientação absoluta da ferramenta em relação ao horizonte.
-            # Baseado na cinemática, o ângulo absoluto do motor 3 é (-q2 - q3).
-            q5 = -theta_p - q2 - q3
+        q5 = 0.0 if q5_zero else -theta_p - q2 - q3
             
-        juntas = [
-            self.normalizar_angulo(q1),
-            self.normalizar_angulo(q2),
-            self.normalizar_angulo(q3),
-            0.0, # q4 sempre 0 para atingir ponto cartesiano simples
-            self.normalizar_angulo(q5)
-        ]
-        return juntas
+        return [self.normalizar_angulo(q) for q in [q1, q2, q3, 0.0, q5]]
 
-    def cinematica_inversa_inteligente(self, alvo_xyz, cotovelo_para_cima=True):
-        """
-        Calcula a Cinemática Inversa. Se os limites forem atingidos, 
-        busca um novo ângulo de ataque modificando o pulso (q5).
-        """
+    def cinematica_inversa_analitica(self, alvo_xyz, cotovelo_para_cima=True):
         x, y, z = alvo_xyz
         q1 = math.atan2(y, x)
         r = math.hypot(x, y)
         z_rel = z - self.L1_z
 
-        # =====================================================================
-        # TENTATIVA 1: O braço esticado (q5 = 0), ferramenta reta.
-        # =====================================================================
         solucao_reta = self._calcular_geometria_2d(q1, r, z_rel, self.L3_total, 0.0, cotovelo_para_cima, True)
-        
-        if solucao_reta is not None and self._verificar_limites(solucao_reta):
-            print("Solução Reta encontrada (q5 = 0) sem violar os limites.")
+        if solucao_reta and self._verificar_limites(solucao_reta):
             return solucao_reta
 
-        print("Aviso: Solução reta falhou ou estourou os limites do motor. Iniciando varredura de ângulo de ataque...")
-
-        # =====================================================================
-        # TENTATIVA 2: Busca por ângulo de ataque para fugir da limitação.
-        # =====================================================================
-        # Ordenamos os ângulos de busca partindo de 0 graus e abrindo para os lados.
-        # Vai testar: 0, 5, -5, 10, -10, 15, -15... até 180 graus.
-        passos_graus = sorted(range(-180, 180, 5), key=lambda ang: abs(ang))
-        
-        for ang_graus in passos_graus:
-            theta_p = math.radians(ang_graus) # Ângulo absoluto de inclinação desejado para a ferramenta
-            
-            # Subtraindo o vetor do efetuador, encontramos onde o Motor 5 deve estar:
+        print("[Analítico] Ajustando redundância (ângulo de ataque) para fugir aos limites...")
+        for ang_graus in sorted(range(-180, 180, 5), key=abs):
+            theta_p = math.radians(ang_graus) 
             R_pulso = r - self.L_tool * math.cos(theta_p)
             Z_pulso = z_rel - self.L_tool * math.sin(theta_p)
             
-            # Resolve os elos L2 e L3_x para alcançar a nova posição do pulso (Motor 5)
-            # Tenta postura original
-            solucao = self._calcular_geometria_2d(q1, R_pulso, Z_pulso, self.L3_x, theta_p, cotovelo_para_cima, False)
-            if solucao and self._verificar_limites(solucao):
-                print(f"Solução alternativa encontrada inclinando a ferramenta em {ang_graus}°!")
-                return solucao
+            sol = self._calcular_geometria_2d(q1, R_pulso, Z_pulso, self.L3_x, theta_p, cotovelo_para_cima, False)
+            if sol and self._verificar_limites(sol): return sol
                 
-            # Opcional: tentar inverter o cotovelo se a primeira postura falhar
-            solucao_inv = self._calcular_geometria_2d(q1, R_pulso, Z_pulso, self.L3_x, theta_p, not cotovelo_para_cima, False)
-            if solucao_inv and self._verificar_limites(solucao_inv):
-                print(f"Solução alternativa encontrada inclinando a ferramenta em {ang_graus}° (Cotovelo invertido)!")
-                return solucao_inv
+            sol_inv = self._calcular_geometria_2d(q1, R_pulso, Z_pulso, self.L3_x, theta_p, not cotovelo_para_cima, False)
+            if sol_inv and self._verificar_limites(sol_inv): return sol_inv
 
-        raise ValueError(f"Alvo totalmente inalcançável! Os limites de junta ({np.degrees(self.limites[1][1]):.1f}° no q2) impedem de chegar em {alvo_xyz} mesmo alterando a posição do pulso.")
+        raise ValueError("Alvo inalcançável fisicamente pelo método Analítico.")
 
+    # =====================================================================
+    # ESTRATÉGIA 2: CINEMÁTICA NUMÉRICA (Jacobiano Pseudo-Inverso)
+    # =====================================================================
+    def cinematica_inversa_numerica(self, alvo_xyz, q_inicial, max_iter=200, tol=1e-3):
+        q = np.array(q_inicial, dtype=float)
+        alvo = np.array(alvo_xyz)
+        
+        for _ in range(max_iter):
+            _, pos_atual = self.cinematica_direta(q)
+            erro = alvo - pos_atual
+            
+            if np.linalg.norm(erro) < tol:
+                break
+                
+            J = np.zeros((3, 5))
+            delta = 1e-4
+            for i in range(5):
+                q_temp = q.copy()
+                q_temp[i] += delta
+                _, pos_delta = self.cinematica_direta(q_temp)
+                J[:, i] = (pos_delta - pos_atual) / delta
+                
+            # Damped Least Squares
+            J_pinv = J.T @ np.linalg.inv(J @ J.T + 0.01 * np.eye(3))
+            q += J_pinv @ erro
 
+        q_final = [self.normalizar_angulo(ang) for ang in q]
+        
+        if not self._verificar_limites(q_final):
+            print("[Numérico] Aviso: O Jacobiano encontrou uma solução, mas ela ultrapassa os limites físicos!")
+            # Retorna na mesma, mas o utilizador fica avisado.
+            
+        return q_final
 
+    # =====================================================================
+    # SELETOR DE ESTRATÉGIA CENTRAL
+    # =====================================================================
+    def resolver_cinematica(self, alvo_xyz, q_atual=None, metodo='analitico', cotovelo_para_cima=True):
+        """
+        Ponto de entrada unificado. 
+        metodo: 'analitico' (rápido, lida ativamente com limites) ou 'numerico' (Jacobiano iterativo).
+        """
+        if metodo == 'analitico':
+            return self.cinematica_inversa_analitica(alvo_xyz, cotovelo_para_cima)
+        elif metodo == 'numerico':
+            if q_atual is None:
+                q_atual = [0.0, 0.0, 0.0, 0.0, 0.0]
+            return self.cinematica_inversa_numerica(alvo_xyz, q_atual)
+        else:
+            raise ValueError("Método desconhecido! Escolha 'analitico' ou 'numerico'.")
