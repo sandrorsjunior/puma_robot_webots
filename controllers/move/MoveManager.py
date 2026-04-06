@@ -19,7 +19,7 @@ class MoveManager:
         """
         # 1. Calcula IK apenas UMA VEZ para o destino
         q_alvo = self.cinematica.resolver_cinematica(
-            alvo_xyz, q_atual, metodo=metodo, cotovelo_para_cima=cotovelo_cima
+            alvo_xyz, q_atual, metodo=metodo, cotovelo_para_cima=cotovelo_cima, angulo_ataque=-45.0
         )
         
         # 2. Interpolação Linear das Juntas
