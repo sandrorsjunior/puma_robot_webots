@@ -1,75 +1,46 @@
-from controller import Robot
-import math
-
+"""
+Controlador Principal
+Define as dependências e o pipeline de tarefas do robô.
+"""
+from controllers.move.MoveManager import MoveManager
 from controllers.kinematic.Kinematic import Kinematic
 from controllers.kinematic.LoggerRobo import LoggerRobo
-from controllers.move.MoveManager import MoveManager # Importar a nova classe
+from controllers.RBTManager.RBTManager import RBTManager
 
 def main():
-    robot = Robot()
-    timestep = int(robot.getBasicTimeStep())
-    
+    # 1. Instanciar as Dependências (Os 'Cérebros')
     cinematica = Kinematic()
-    logger = LoggerRobo()
+    planeador = MoveManager(cinematica, passos_resolucao=80) # 80 frames por movimento
+    logger = LoggerRobo(filename="./logs/teste_pipeline.csv")
     
-    # Inicia o Controlador de Movimento (divide as rotas em 100 passos)
-    planeador = MoveManager(cinematica, passos_resolucao=100)
+    # 2. Inicializar o Gestor (Injeção das Dependências)
+    gestor = RBTManager(
+        cinematica=cinematica, 
+        planeador=planeador, 
+        logger=logger, 
+        metodo='analitico' # Escolha aqui a estratégia ('analitico' ou 'numerico')
+    )
     
-    motores = [robot.getDevice(f'motor{i}') for i in range(1, 6)]
-    sensores = [robot.getDevice(f'position_sensor_{i}') for i in range(1, 6)]
+    # 3. Construir o Pipeline de Trajetória (A Coreografia)
+    # Por exemplo: O robô vai buscar uma peça acima, desce reto, e volta a subir em curva.
     
-    for sensor in sensores:
-        sensor.enable(timestep)
-        
-    robot.step(timestep)
+    # Ponto 1: Ir rápido em curva para cima da peça
+    gestor.adicionar_movimento([3.12, 0.0, 0.59], tipo='MOVJ')
     
-    alvo_desejado = [2.53, 0.0, 0.73] # Exemplo de ponto
-    q_atual = [sensor.getValue() for sensor in sensores]
+    # Ponto 2: Descer numa linha estritamente reta para agarrar a peça
+    gestor.adicionar_movimento([3.12, -1.12, 0.59], tipo='MOVJ')
     
-    # =========================================================================
-    # GERAÇÃO DA TRAJETÓRIA (Escolha movj ou movl)
-    # =========================================================================
-    print("A gerar trajetória. Aguarde...")
-    try:
-        # GERAR MOVIMENTO LINEAR (Mude para planeador.movj para movimento curvo)
-        trajetoria = planeador.movl(
-            alvo_xyz=alvo_desejado, 
-            q_atual=q_atual, 
-            metodo='analitico'
-        )
-        print(f"Trajetória de {len(trajetoria)} pontos gerada com sucesso!")
-        
-    except ValueError as e:
-        print(f"\n[FALHA FÍSICA]: {e}\n")
-        return 
+    # Ponto 3: Mover-se lateralmente na mesa (linha reta)
+    gestor.adicionar_movimento([-3.12, 0.0, 0.59], tipo='MOVJ')
     
-    # =========================================================================
-    # EXECUÇÃO NO WEBOTS
-    # =========================================================================
-    passo_atual = 0
-    total_passos = len(trajetoria)
+    # Ponto 4: Levantar a peça desenhando um arco otimizado (MOVJ)
+    gestor.adicionar_movimento([3.12, 0.0, 0.59], tipo='MOVJ')
+    
+    # Ponto 5: Tentar um ponto difícil que ative a resolução de redundância
+    gestor.adicionar_movimento([3.12, -1.12, 0.59], tipo='MOVL')
 
-    while robot.step(timestep) != -1:
-        tempo_atual = robot.getTime()
-        thetas_lidos = [sensor.getValue() for sensor in sensores]
-        
-        # 1. Alimenta o próximo ponto da trajetória aos motores
-        if passo_atual < total_passos:
-            comandos_q = trajetoria[passo_atual]
-            for motor, angulo in zip(motores, comandos_q):
-                motor.setPosition(angulo)
-            passo_atual += 1
-            
-        # 2. Logs e Impressão
-        _, pos_xyz_atual = cinematica.cinematica_direta(thetas_lidos)
-        logger.log_step(tempo_atual, thetas_lidos, pos_xyz_atual, alvo_desejado)
-        
-        if tempo_atual % 1.0 < (timestep / 1000.0): 
-            print(f"---> Posição Atual TCP: {[round(p, 3) for p in pos_xyz_atual]}")
-            
-        if passo_atual >= total_passos and math.dist(pos_xyz_atual, alvo_desejado) < 0.01:
-             # Opcional: break ou carregar a próxima trajetória (se existisse)
-             pass
+    # 4. Executar toda a sequência
+    gestor.executar_pipeline()
 
 if __name__ == "__main__":
     main()
