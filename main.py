@@ -1,51 +1,48 @@
-from controller import Robot
 import math
-
-
-from controllers.kinematic.Kinematic_v2 import Kinematic
-from controllers.kinematic.LoggerRobo import LoggerRobo
 import numpy as np
+
+from controllers.kinematic.Kinematic import Kinematic
+from controllers.kinematic.LoggerRobo import LoggerRobo
+
+# Adapte os imports consoante o local onde os seus ficheiros MoveManager e RBTManager estão guardados
+from controllers.move.MoveManager import MoveManager
+from controllers.RBTManager.RBTManager import RBTManager
+
+
+def fit_pos_target(alvo_xyz, x_z_offset=0, y_offset=0, z_offset=2):
+    alvo_xyz[2] = alvo_xyz[2] - z_offset
+    return alvo_xyz
+
+def fit_rot_target(alvo_rpy, x_z_offset=0, y_offset=0, z_offset=0):
+    return alvo_rpy
 
 
 def main():
-    robot = Robot()
-    timestep = int(robot.getBasicTimeStep())
+    # 1. Configurar os Módulos Core
+    # A Kinematic guarda as preferências estruturais agora (elbow="down", right=True)
     cinematica = Kinematic(L1=1.37, L2=0.95, L3=2.128, tool_displacement=0.43, elbow="down", right=True)
     logger = LoggerRobo()
     
-    motores = [robot.getDevice(f'motor{i}') for i in range(1, 6)]
-    sensores = [robot.getDevice(f'position_sensor_{i}') for i in range(1, 6)]
+    # Injetamos a cinemática no MoveManager
+    planeador = MoveManager(cinematica, passos_resolucao=100)
     
-    for sensor in sensores:
-        sensor.enable(timestep)
-        
-    robot.step(timestep)
+    # O RBTManager cria e administra a instância do Robot() do Webots
+    gestor_robo = RBTManager(cinematica, planeador, logger=logger)
     
     
-    alvo_xyz = [-1.40992, 0, 2.91569]
-    offset_z = 2
-    alvo_xyz[2] = alvo_xyz[2] - offset_z
+    # 3. Adicionar movimento ao Pipeline
+    # Tente alternar entre 'MOVJ' e 'MOVL' para ver a diferença
+    gestor_robo.adicionar_movimento(
+                                    fit_pos_target([-1.40992, 0, 2.91569]), 
+                                    fit_rot_target([0, np.radians(0), 0] ), 
+                                    tipo='MOVJ'
+                                    )
     
-    # Qual orientação a ferramenta deve ter? (Roll, Pitch, Yaw) em radianos
-    alvo_rpy = [0, np.radians(0), 0] 
+    # Pode adicionar mais pontos ao pipeline aqui se quiser:
+    # gestor_robo.adicionar_movimento([0, 1, 1.5], alvo_rpy, tipo='MOVL')
     
-    try:
-        # Chama a nova função Inteligente
-        q_alvo = cinematica.inverse_kinematics(alvo_xyz, alvo_rpy)
-        print(f"Comandos enviados para os motores (graus): {[round(math.degrees(q), 1) for q in q_alvo]}")
-        
-        for motor, angulo in zip(motores, q_alvo):
-            motor.setPosition(angulo)
-            
-    except ValueError as e:
-        print(f"\n[FALHA FÍSICA ESTRUTURAL]: {e}\n")
-        return 
-    
-    while robot.step(timestep) != -1:
-        tempo_atual = robot.getTime()
-        thetas_lidos = [sensor.getValue() for sensor in sensores]
-
-        
+    # 4. Iniciar a execução das tarefas agendadas
+    gestor_robo.executar_pipeline()
 
 
 if __name__ == "__main__":

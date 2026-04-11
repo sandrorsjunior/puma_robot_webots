@@ -1,148 +1,201 @@
-"""
-Controlador Webots - Cinemática Unificada (Analítica + Numérica Jacobiana)
-"""
-from controller import Robot
 import numpy as np
-import math
 
 class Kinematic:
-    def __init__(self):
-        # Parâmetros extraídos diretamente do URDF
-        self.L1_z = 1.37
-        self.L2_x = 0.81435
-        self.L2_z = 0.48921
-        self.L3_x = 2.128           
-        self.L_tool = 0.43          
-        
-        # Geometria equivalente
-        self.L2 = math.hypot(self.L2_x, self.L2_z)
-        self.beta2 = math.atan2(self.L2_z, self.L2_x)
-        self.L3_total = self.L3_x + self.L_tool
+    def __init__(self, L1=1.37, L2=0.95, L3=2.128, tool_displacement=0.43, elbow="up", right=True):
+        # Tamanho dos elos (links) do robô ajustados para o URDF
+        self.L1 = L1
+        self.L2 = L2
+        self.L3 = L3
 
-        # Limites físicos
+        # Distância do centro do punho (motor5) até a ponta da ferramenta (vacuum gripper)
+        self.tool_displacement = tool_displacement
+
+        # Configurações de postura
+        self.elbow = elbow
+        self.right = right
+
+        # Limites das juntas (em radianos)
         self.limites = [
-            (-np.pi, np.pi),                     
-            (-np.pi/2, (np.pi*7)/18),            
-            (-np.deg2rad(135), np.deg2rad(135)), 
-            (-np.pi, np.pi),                     
-            (-np.pi/2, np.pi/2)                  
+            (-np.pi, np.pi),
+            (-np.pi/2, (np.pi*7)/18),
+            (-np.radians(135), np.radians(135)),
+            (-np.pi, np.pi),
+            (-np.pi/2, np.pi/2),
+            (-np.pi, np.pi) 
         ]
 
-    # --- MATRIZES DE TRANSFORMAÇÃO ---
-    def rot_x(self, q): return np.array([[1, 0, 0, 0], [0, np.cos(q), -np.sin(q), 0], [0, np.sin(q), np.cos(q), 0], [0, 0, 0, 1]])
-    def rot_y(self, q): return np.array([[np.cos(q), 0, np.sin(q), 0], [0, 1, 0, 0], [-np.sin(q), 0, np.cos(q), 0], [0, 0, 0, 1]])
-    def rot_z(self, q): return np.array([[np.cos(q), -np.sin(q), 0, 0], [np.sin(q), np.cos(q), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
-    def trans(self, x, y, z): return np.array([[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]])
+        # lista de transformações homôgeneas
+        self.THs = []
 
-    def cinematica_direta(self, thetas):
-        q1, q2, q3, q4, q5 = thetas
-        T01 = self.rot_z(q1) @ self.trans(0, 0, self.L1_z)
-        T12 = self.rot_y(q2) @ self.trans(self.L2_x, 0, self.L2_z)
-        T23 = self.rot_y(q3) @ self.trans(0, 0, 0)
-        T34 = self.rot_x(q4) @ self.trans(self.L3_x, 0, 0)
-        T45 = self.rot_y(q5) @ self.trans(self.L_tool, 0, 0)
-        T_final = T01 @ T12 @ T23 @ T34 @ T45
-        return T_final, T_final[0:3, 3]
+    # ==========================================
+    # 1. MATRIZES DE ROTAÇÃO 3x3 (Apenas Orientação)
+    # ==========================================
+    @staticmethod
+    def rot_x(q):
+        return np.array([
+            [1, 0, 0],
+            [0, np.cos(q), -np.sin(q)],
+            [0, np.sin(q),  np.cos(q)]
+        ])
 
-    def normalizar_angulo(self, angulo):
-        return (angulo + np.pi) % (2 * np.pi) - np.pi
+    @staticmethod
+    def rot_y(q):
+        return np.array([
+            [ np.cos(q), 0, np.sin(q)],
+            [ 0,         1, 0        ],
+            [-np.sin(q), 0, np.cos(q)]
+        ])
 
-    def _verificar_limites(self, juntas):
-        for q, (lim_inf, lim_sup) in zip(juntas, self.limites):
-            if q < lim_inf or q > lim_sup:
-                return False
-        return True
+    @staticmethod
+    def rot_z(q):
+        return np.array([
+            [np.cos(q), -np.sin(q), 0],
+            [np.sin(q),  np.cos(q), 0],
+            [0,          0,         1]
+        ])
 
-    # =====================================================================
-    # ESTRATÉGIA 1: CINEMÁTICA ANALÍTICA (Com Fuga de Redundância)
-    # =====================================================================
-    def _calcular_geometria_2d(self, q1, R, Z, L_braco, theta_p, cotovelo_cima, q5_zero):
-        d = math.hypot(R, Z)
-        if d > (self.L2 + L_braco) or d < abs(self.L2 - L_braco): return None
-            
-        cos_theta_e = max(min((d**2 - self.L2**2 - L_braco**2) / (2 * self.L2 * L_braco), 1.0), -1.0)
-        theta_e = math.acos(cos_theta_e) if cotovelo_cima else -math.acos(cos_theta_e)
-            
-        alfa = math.atan2(Z, R)
-        phi = math.atan2(L_braco * math.sin(theta_e), self.L2 + L_braco * math.cos(theta_e))
-        
-        q2 = self.beta2 - (alfa - phi)
-        q3 = -theta_e - self.beta2
-        q5 = 0.0 if q5_zero else -theta_p - q2 - q3
-            
-        return [self.normalizar_angulo(q) for q in [q1, q2, q3, 0.0, q5]]
+    # ==========================================
+    # 2. FORWARD KINEMATICS
+    # ==========================================
+    @staticmethod
+    def dh_matrix(theta, d, a, alpha):
+        ct = np.cos(theta)
+        st = np.sin(theta)
+        ca = np.cos(alpha)
+        sa = np.sin(alpha)
 
-    def cinematica_inversa_analitica(self, alvo_xyz, cotovelo_para_cima=True):
-        x, y, z = alvo_xyz
-        q1 = math.atan2(y, x)
-        r = math.hypot(x, y)
-        z_rel = z - self.L1_z
+        T = np.array([
+            [ct, -st*ca,  st*sa, a*ct],
+            [st,  ct*ca, -ct*sa, a*st],
+            [ 0,     sa,     ca,    d],
+            [ 0,      0,      0,    1]
+        ])
 
-        solucao_reta = self._calcular_geometria_2d(q1, r, z_rel, self.L3_total, 0.0, cotovelo_para_cima, True)
-        if solucao_reta and self._verificar_limites(solucao_reta):
-            return solucao_reta
+        return T
 
-        print("[Analítico] Ajustando redundância (ângulo de ataque) para fugir aos limites...")
-        for ang_graus in sorted(range(-180, 180, 5), key=abs):
-            theta_p = math.radians(ang_graus) 
-            R_pulso = r - self.L_tool * math.cos(theta_p)
-            Z_pulso = z_rel - self.L_tool * math.sin(theta_p)
-            
-            sol = self._calcular_geometria_2d(q1, R_pulso, Z_pulso, self.L3_x, theta_p, cotovelo_para_cima, False)
-            if sol and self._verificar_limites(sol): return sol
-                
-            sol_inv = self._calcular_geometria_2d(q1, R_pulso, Z_pulso, self.L3_x, theta_p, not cotovelo_para_cima, False)
-            if sol_inv and self._verificar_limites(sol_inv): return sol_inv
+    def build_vector(self, vector, start):
+        result = [0] * 5  # vetor fixo de 5 posições
 
-        raise ValueError("Alvo inalcançável fisicamente pelo método Analítico.")
+        for i in range(len(vector)):
+            if start + i < 5:
+                result[start + i] = vector[i]
 
-    # =====================================================================
-    # ESTRATÉGIA 2: CINEMÁTICA NUMÉRICA (Jacobiano Pseudo-Inverso)
-    # =====================================================================
-    def cinematica_inversa_numerica(self, alvo_xyz, q_inicial, max_iter=200, tol=1e-3):
-        q = np.array(q_inicial, dtype=float)
-        alvo = np.array(alvo_xyz)
-        
-        for _ in range(max_iter):
-            _, pos_atual = self.cinematica_direta(q)
-            erro = alvo - pos_atual
-            
-            if np.linalg.norm(erro) < tol:
-                break
-                
-            J = np.zeros((3, 5))
-            delta = 1e-4
-            for i in range(5):
-                q_temp = q.copy()
-                q_temp[i] += delta
-                _, pos_delta = self.cinematica_direta(q_temp)
-                J[:, i] = (pos_delta - pos_atual) / delta
-                
-            # Damped Least Squares
-            J_pinv = J.T @ np.linalg.inv(J @ J.T + 0.01 * np.eye(3))
-            q += J_pinv @ erro
+        return result
 
-        q_final = [self.normalizar_angulo(ang) for ang in q]
-        
-        if not self._verificar_limites(q_final):
-            print("[Numérico] Aviso: O Jacobiano encontrou uma solução, mas ela ultrapassa os limites físicos!")
-            # Retorna na mesma, mas o utilizador fica avisado.
-            
-        return q_final
+    def forward_kinematics(self, thetas, start):
+        t1, t2, t3, t4, t5 = self.build_vector(thetas, start)
 
-    # =====================================================================
-    # SELETOR DE ESTRATÉGIA CENTRAL
-    # =====================================================================
-    def resolver_cinematica(self, alvo_xyz, q_atual=None, metodo='analitico', cotovelo_para_cima=True):
-        """
-        Ponto de entrada unificado. 
-        metodo: 'analitico' (rápido, lida ativamente com limites) ou 'numerico' (Jacobiano iterativo).
-        """
-        if metodo == 'analitico':
-            return self.cinematica_inversa_analitica(alvo_xyz, cotovelo_para_cima)
-        elif metodo == 'numerico':
-            if q_atual is None:
-                q_atual = [0.0, 0.0, 0.0, 0.0, 0.0]
-            return self.cinematica_inversa_numerica(alvo_xyz, q_atual)
+        # Aplicando a Tabela DH Clássica derivada do URDF
+        self.THs = [
+            Kinematic.dh_matrix(t1, self.L1, 0, -np.pi/2),                  # Junta 1
+            Kinematic.dh_matrix(t2, 0, self.L2, 0),                         # Junta 2
+            Kinematic.dh_matrix(t3 - np.pi/2, 0, 0, -np.pi/2),              # Junta 3 (offset -90°)
+            Kinematic.dh_matrix(t4, self.L3, 0, np.pi/2),                   # Junta 4
+            Kinematic.dh_matrix(t5 + np.pi/2, 0, self.tool_displacement, 0) # Junta 5 (offset +90°)
+        ]
+
+        T_f = np.eye(4)
+        for T in self.THs[start : start + len(thetas)]:
+            T_f = T_f @ T
+
+        return T_f
+
+    def extract_rotion_matrix(self, R):
+        return R[:3, :3]
+
+    # ==========================================
+    # 3. CÁLCULOS PRELIMINARES DO PUNHO
+    # ==========================================
+    def calc_target_matrix(self, roll, pitch, yaw):
+        """ Cria a Matriz de Orientação Desejada (Z-Y-X Euler) """
+        return self.rot_z(yaw) @ self.rot_y(pitch) @ self.rot_x(roll)
+
+    def get_wrist_center(self, target_pos, target_R):
+        """ Calcula Oc = P - d6 * Z_tool """
+        # target_pos é [x, y, z]
+        # A aproximação no modelo URDF se dá ao longo do eixo X (baseado no a5)
+        x_tool = target_R[:, 0]
+        wrist_center = np.array(target_pos) - x_tool * self.tool_displacement
+        return wrist_center
+
+    # ==========================================
+    # 4. CINEMÁTICA DE POSIÇÃO (Braço - Juntas 1, 2, 3)
+    # ==========================================
+    def get_theta_1(self, pos_c):
+        if self.right:
+            return np.arctan2(pos_c[1], pos_c[0])
         else:
-            raise ValueError("Método desconhecido! Escolha 'analitico' ou 'numerico'.")
+            return np.arctan2(pos_c[1], pos_c[0]) + np.pi
+
+    def get_theta_3(self, pos_c):
+        r_sq = pos_c[0]**2 + pos_c[1]**2
+        s = pos_c[2] - self.L1
+
+        D = (r_sq + s**2 - self.L2**2 - self.L3**2) / (2 * self.L2 * self.L3)
+        D = np.clip(D, -1.0, 1.0)
+
+        if self.elbow == "up":
+            return np.arctan2(np.sqrt(1 - D**2), D)
+        else:
+            return np.arctan2(-np.sqrt(1 - D**2), D)
+
+    def get_theta_2(self, pos_c, theta_3):
+        r = np.sqrt(pos_c[0]**2 + pos_c[1]**2)
+        s = pos_c[2] - self.L1
+
+        beta = np.arctan2(s, r)
+        alpha = np.arctan2(self.L3 * np.sin(theta_3), self.L2 + self.L3 * np.cos(theta_3))
+
+        return beta - alpha
+
+    # ==========================================
+    # 5. CINEMÁTICA DE ORIENTAÇÃO (Punho - Juntas 4, 5)
+    # ==========================================
+    def get_wrist_angles(self, R, thetas, target_rpy):
+        # 1. Calcula a matriz de transformação da Base até a Junta 3
+        T_3_0 = self.forward_kinematics(thetas, 0)
+        T_3_0_R = self.extract_rotion_matrix(T_3_0)
+        
+        # 2. Extrai o eixo X alvo (vetor de aproximação da ferramenta)
+        target_X_axis = R[:, 0]
+        
+        # 3. Projeta o eixo X alvo para o referencial da Junta 3
+        V = np.transpose(T_3_0_R) @ target_X_axis
+        Vx, Vy, Vz = V[0], V[1], V[2]
+
+        # 4. Solução trigonométrica para J4 e J5
+        Vz = np.clip(Vz, -1.0, 1.0)
+        theta5 = np.arccos(Vz) 
+
+        # Extrai q4 lidando com a singularidade (braço esticado)
+        if np.abs(np.sin(theta5)) > 1e-6:
+            theta4 = np.arctan2(-Vy, -Vx)
+        else:
+            theta4 = 0.0
+
+        return theta4, theta5
+
+    # ==========================================
+    # 6. SOLVER PRINCIPAL (O Cérebro)
+    # ==========================================
+    def inverse_kinematics(self, target_pos, target_rpy):
+        """
+        Recebe a posição [X, Y, Z] e a orientação [Roll, Pitch, Yaw]
+        e devolve todos os 5 ângulos em radianos.
+        """
+        # 1. Pega a Matriz R Desejada
+        R_desejada = self.calc_target_matrix(*target_rpy)
+
+        # 2. Descobre o centro do punho
+        pos_c = self.get_wrist_center(target_pos, R_desejada)
+
+        # 3. Calcula o Braço (T1, T2, T3)
+        t1 = self.get_theta_1(pos_c)
+        t3 = self.get_theta_3(pos_c)
+        t2 = self.get_theta_2(pos_c, t3)
+
+        # 4. Calcula o Punho (T4, T5)
+        t4, t5 = self.get_wrist_angles(R_desejada, [t1, t2, t3], target_rpy)
+
+        # Retorna o vetor final de juntas
+        return np.array([t1, t2, t3, t4, t5])
