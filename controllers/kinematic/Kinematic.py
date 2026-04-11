@@ -86,7 +86,9 @@ class Kinematic:
         t1, t2, t3, t4, t5 = self.build_vector(thetas, start)
 
         # Aplicando a Tabela DH Clássica derivada do URDF
-        self.THs = [
+        # NOTA: variável local (não self.THs) para evitar estado mutável partilhado
+        # entre chamadas aninhadas (ex: movl -> IK -> get_wrist_angles -> FK)
+        THs = [
             Kinematic.dh_matrix(t1, self.L1, 0, -np.pi/2),                  # Junta 1
             Kinematic.dh_matrix(t2, 0, self.L2, 0),                         # Junta 2
             Kinematic.dh_matrix(t3 - np.pi/2, 0, 0, -np.pi/2),              # Junta 3 (offset -90°)
@@ -95,7 +97,7 @@ class Kinematic:
         ]
 
         T_f = np.eye(4)
-        for T in self.THs[start : start + len(thetas)]:
+        for T in THs[start : start + len(thetas)]:
             T_f = T_f @ T
 
         return T_f
@@ -112,11 +114,35 @@ class Kinematic:
 
     def get_wrist_center(self, target_pos, target_R):
         """ Calcula Oc = P - d6 * Z_tool """
-        # target_pos é [x, y, z]
-        # A aproximação no modelo URDF se dá ao longo do eixo X (baseado no a5)
         x_tool = target_R[:, 0]
         wrist_center = np.array(target_pos) - x_tool * self.tool_displacement
         return wrist_center
+
+    def fk_tcp(self, q):
+        """
+        Calcula a posição da TCP de forma CONSISTENTE com a IK analítica.
+
+        A tabela DH tem d=L3 na junta 4, mas a IK resolve geometricamente
+        (L2 e L3 como comprimentos planares via cos/sin). Usar forward_kinematics()
+        diretamente no movl introduz um erro de vários metros na posição inicial.
+
+        Esta função usa a mesma geometria que a IK:
+            wrist = [r*cos(t1), r*sin(t1), L1 + s]  com r,s do braço planar
+            tcp   = wrist + R_tcp[:,0] * tool_displacement
+        """
+        t1, t2, t3 = q[0], q[1], q[2]
+
+        # Wrist center geométrico — idêntico ao que get_theta_2/3 resolve
+        r = self.L2 * np.cos(t2) + self.L3 * np.cos(t2 + t3)
+        s = self.L2 * np.sin(t2) + self.L3 * np.sin(t2 + t3)
+        wrist = np.array([r * np.cos(t1), r * np.sin(t1), self.L1 + s])
+
+        # Orientação do TCP via DH completa (apenas a sub-matriz de rotação)
+        T_full = self.forward_kinematics(q, 0)
+        R_tcp = T_full[:3, :3]
+
+        # TCP = wrist + R[:,0] * tool  (inverso exato de get_wrist_center)
+        return wrist + R_tcp[:, 0] * self.tool_displacement
 
     # ==========================================
     # 4. CINEMÁTICA DE POSIÇÃO (Braço - Juntas 1, 2, 3)

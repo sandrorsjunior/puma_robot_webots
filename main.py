@@ -8,6 +8,10 @@ from controllers.kinematic.LoggerRobo import LoggerRobo
 from controllers.move.MoveManager import MoveManager
 from controllers.RBTManager.RBTManager import RBTManager
 
+from tasks.pick_place import planear_pick_and_place
+
+
+
 
 def fit_pos_target(alvo_xyz, x_z_offset=0, y_offset=0, z_offset=2):
     alvo_xyz[2] = alvo_xyz[2] - z_offset
@@ -32,15 +36,27 @@ def main():
     
     # 3. Adicionar movimento ao Pipeline
     # Tente alternar entre 'MOVJ' e 'MOVL' para ver a diferença
-    gestor_robo.adicionar_movimento(
-                                    fit_pos_target([-1.40992, 0, 2.91569]), 
-                                    fit_rot_target([0, np.radians(0), 0] ), 
-                                    tipo='MOVJ'
-                                    )
+    #gestor_robo.adicionar_movimento(
+    #                                fit_pos_target([2.43008, 0, 1.41569]), 
+    #                                fit_rot_target([0, np.radians(0), 0] ), 
+    #                                tipo='MOVJ'
+    #                                )
+    
+    #gestor_robo.adicionar_movimento(
+    #                                fit_pos_target([-2.43008, 0, 1.41569]), 
+    #                                fit_rot_target([0, np.radians(0), 0] ), 
+    #                                tipo='MOVJ'
+    #                                )
     
     # Pode adicionar mais pontos ao pipeline aqui se quiser:
     # gestor_robo.adicionar_movimento([0, 1, 1.5], alvo_rpy, tipo='MOVL')
-    
+    planear_pick_and_place(
+                            gestor_robo, 
+                            fit_pos_target([2.43008, 0, 1.41569]), 
+                            fit_pos_target([-2.43008, 0, 1.41569]), 
+                            [0, np.radians(-90), 0], 
+                            offset_z=0.7
+                        )
     # 4. Iniciar a execução das tarefas agendadas
     gestor_robo.executar_pipeline()
 

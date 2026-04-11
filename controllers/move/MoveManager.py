@@ -39,29 +39,30 @@ class MoveManager:
         Interpolação Cartesiana (TCP).
         A ponta fará uma linha reta rigorosa. Exige recálculo de IK ao longo do caminho.
         """
-        # 1. Descobre as coordenadas XYZ iniciais (Onde está o robô agora?)
-        T_atual = self.cinematica.forward_kinematics(q_atual, 0)
-        pos_atual = T_atual[:3, 3] # Extrai apenas o vetor de translação [X, Y, Z]
-        
+        # 1. Posição inicial da TCP via fk_tcp — consistente com a IK analítica.
+        #    NÃO usar forward_kinematics() diretamente: a tabela DH tem d=L3 na junta 4
+        #    mas a IK assume L3 como comprimento planar, causando um erro de vários metros.
+        pos_atual = self.cinematica.fk_tcp(q_atual)
+        print(f"[MOVL] Posição TCP inicial: {np.round(pos_atual, 4)}")
+
         trajetoria = []
-        
+
         # 2. Interpolação da reta cartesiana XYZ
         for i in range(self.passos + 1):
             t = i / self.passos
-            
-            # Descobre o ponto XYZ a 't' % do caminho
+
+            # Ponto XYZ a 't' % do caminho entre pos_atual e alvo_xyz
             pos_intermedia = [
-                pos_atual[j] + t * (alvo_xyz[j] - pos_atual[j]) 
+                pos_atual[j] + t * (alvo_xyz[j] - pos_atual[j])
                 for j in range(3)
             ]
-            
+
             # 3. Resolve IK para este sub-ponto
-            # A nova cinemática analítica é rápida e resolve sem necessitar de 'semente'
             q_step = self.cinematica.inverse_kinematics(
-                target_pos=pos_intermedia, 
+                target_pos=pos_intermedia,
                 target_rpy=alvo_rpy
             )
-            
+
             trajetoria.append(q_step)
-            
+
         return trajetoria
