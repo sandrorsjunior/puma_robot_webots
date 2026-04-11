@@ -95,6 +95,7 @@ class RBTManager:
             # 2. Executa a Trajetória no Webots
             passo_atual = 0
             total_passos = len(trajetoria)
+            passos_espera = 0 # Variável nova para Timeout
             
             # Entra no loop do Webots apenas para esta tarefa
             while self.robot.step(self.timestep) != -1:
@@ -106,11 +107,14 @@ class RBTManager:
                     for motor, angulo in zip(self.motores, comandos_q):
                         motor.setPosition(angulo)
                     passo_atual += 1
+                else:
+                    # Se já enviamos todos os comandos, começamos a contar o tempo de espera
+                    passos_espera += 1
                 
                 # Leitura de Sensores e Logs
                 thetas_lidos = self.ler_juntas_atuais()
                 
-                # Cinemática Direta Nova: Retorna Matriz 4x4, extraímos a coluna de translação
+                # Cinemática Direta: Retorna Matriz 4x4, extraímos a coluna de translação
                 T_atual = self.cinematica.forward_kinematics(thetas_lidos, 0)
                 pos_xyz_atual = [T_atual[0, 3], T_atual[1, 3], T_atual[2, 3]]
                 
@@ -119,9 +123,19 @@ class RBTManager:
                 
                 # Verificação de Chegada ao Destino
                 if passo_atual >= total_passos:
+                    # Calcula o erro de juntas (radianos) em vez de apenas distância cartesiana
+                    q_final = trajetoria[-1]
+                    erro_juntas = math.dist(thetas_lidos, q_final)
                     erro_distancia = math.dist(pos_xyz_atual, alvo_xyz)
-                    if erro_distancia < 0.02: # Margem de erro de 2cm
-                        print(f"    [OK] Alvo {alvo_xyz} alcançado com precisão de {round(erro_distancia*1000, 1)}mm.")
-                        break # Quebra ESTE loop 'while' e avança para o próximo ponto do 'for'
+                    
+                    # Condição de Saída 1: O robô chegou fisicamente muito perto
+                    if erro_juntas < 0.05 or erro_distancia < 0.02:
+                        print(f"    [OK] Alvo alcançado com sucesso.")
+                        break # Quebra ESTE loop 'while' e avança para a próxima tarefa
+                    
+                    # Condição de Saída 2: Timeout de Segurança (aprox. 3-4 segundos de espera)
+                    if passos_espera > 150:
+                        print(f"    [Aviso] Timeout de estabilização. Avançar forçadamente. Erro pos: {round(erro_distancia*1000, 1)}mm.")
+                        break
         
         print("\n[Pipeline] Todas as tarefas concluídas. Robô em repouso.")
