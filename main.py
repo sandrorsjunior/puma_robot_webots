@@ -1,46 +1,52 @@
-"""
-Controlador Principal
-Define as dependências e o pipeline de tarefas do robô.
-"""
-from controllers.move.MoveManager import MoveManager
-from controllers.kinematic.Kinematic import Kinematic
+from controller import Robot
+import math
+
+
+from controllers.kinematic.Kinematic_v2 import Kinematic
 from controllers.kinematic.LoggerRobo import LoggerRobo
-from controllers.RBTManager.RBTManager import RBTManager
+import numpy as np
+
 
 def main():
-    # 1. Instanciar as Dependências (Os 'Cérebros')
-    cinematica = Kinematic()
-    planeador = MoveManager(cinematica, passos_resolucao=80) # 80 frames por movimento
-    logger = LoggerRobo(filename="./logs/teste_pipeline.csv")
+    robot = Robot()
+    timestep = int(robot.getBasicTimeStep())
+    cinematica = Kinematic(L1=1.37, L2=0.95, L3=2.128, tool_displacement=0.43, elbow="down", right=True)
+    logger = LoggerRobo()
     
-    # 2. Inicializar o Gestor (Injeção das Dependências)
-    gestor = RBTManager(
-        cinematica=cinematica, 
-        planeador=planeador, 
-        logger=logger, 
-        metodo='analitico' # Escolha aqui a estratégia ('analitico' ou 'numerico')
-    )
+    motores = [robot.getDevice(f'motor{i}') for i in range(1, 6)]
+    sensores = [robot.getDevice(f'position_sensor_{i}') for i in range(1, 6)]
     
-    # 3. Construir o Pipeline de Trajetória (A Coreografia)
-    # Por exemplo: O robô vai buscar uma peça acima, desce reto, e volta a subir em curva.
+    for sensor in sensores:
+        sensor.enable(timestep)
+        
+    robot.step(timestep)
     
-    # Ponto 1: Ir rápido em curva para cima da peça
-    gestor.adicionar_movimento([3.12, 0.0, 0.59], tipo='MOVJ')
     
-    # Ponto 2: Descer numa linha estritamente reta para agarrar a peça
-    gestor.adicionar_movimento([3.12, -1.12, 0.59], tipo='MOVJ')
+    alvo_xyz = [-1.40992, 0, 2.91569]
+    offset_z = 2
+    alvo_xyz[2] = alvo_xyz[2] - offset_z
     
-    # Ponto 3: Mover-se lateralmente na mesa (linha reta)
-    gestor.adicionar_movimento([-3.12, 0.0, 0.59], tipo='MOVJ')
+    # Qual orientação a ferramenta deve ter? (Roll, Pitch, Yaw) em radianos
+    alvo_rpy = [0, np.radians(0), 0] 
     
-    # Ponto 4: Levantar a peça desenhando um arco otimizado (MOVJ)
-    gestor.adicionar_movimento([3.12, 0.0, 0.59], tipo='MOVJ')
+    try:
+        # Chama a nova função Inteligente
+        q_alvo = cinematica.inverse_kinematics(alvo_xyz, alvo_rpy)
+        print(f"Comandos enviados para os motores (graus): {[round(math.degrees(q), 1) for q in q_alvo]}")
+        
+        for motor, angulo in zip(motores, q_alvo):
+            motor.setPosition(angulo)
+            
+    except ValueError as e:
+        print(f"\n[FALHA FÍSICA ESTRUTURAL]: {e}\n")
+        return 
     
-    # Ponto 5: Tentar um ponto difícil que ative a resolução de redundância
-    gestor.adicionar_movimento([3.12, -1.12, 0.59], tipo='MOVL')
+    while robot.step(timestep) != -1:
+        tempo_atual = robot.getTime()
+        thetas_lidos = [sensor.getValue() for sensor in sensores]
 
-    # 4. Executar toda a sequência
-    gestor.executar_pipeline()
+        
+
 
 if __name__ == "__main__":
     main()
