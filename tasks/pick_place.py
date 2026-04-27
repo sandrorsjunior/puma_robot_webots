@@ -28,3 +28,15 @@ def planear_pick_and_place(gestor_robo, pos_pick, pos_place, orientacao_rpy, off
     gestor_robo.adicionar_movimento(place_approach, orientacao_rpy, tipo='MOVL')
 
     print("[Tarefa] Sequência Pick and Place adicionada ao Pipeline com sucesso.\n")
+
+    gestor_robo.adicionar_movimento(pick_approach, orientacao_rpy, tipo='MOVJ')
+
+    gestor_robo.adicionar_movimento(pos_pick, orientacao_rpy, tipo='MOVL')
+
+    gestor_robo.adicionar_movimento(pick_approach, orientacao_rpy, tipo='MOVL')
+
+    gestor_robo.adicionar_movimento(place_approach, orientacao_rpy, tipo='MOVJ')
+
+    gestor_robo.adicionar_movimento(pos_place, orientacao_rpy, tipo='MOVL')
+
+    gestor_robo.adicionar_movimento(place_approach, orientacao_rpy, tipo='MOVL')
